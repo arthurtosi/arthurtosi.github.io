@@ -28,6 +28,8 @@ async function stop() { if (child) { const c = child; await new Promise(r => { c
   for (let i = 0; i < 80; i++) { try { await req('/api/session'); ready = true; break; } catch { await new Promise(r => setTimeout(r, 50)); } }
   assert.ok(ready, 'servidor de teste iniciou');
   const prior = (await req('/api/posts/old-post')).body;
+  assert.equal(prior.updated_at, undefined);
+  assert.equal((await req('/api/posts')).body[0].updated_at, undefined);
   assert.equal(prior.title, 'Existente'); assert.equal(prior.published_at, '2026-12-08T12:00:00.000Z'); assert.equal(prior.translations.en.title, 'Existente');
   assert.equal((await req('/api/admin/posts')).status, 401);
   assert.equal((await req('/api/setup', 'POST', { password: 'senha-de-teste-123' })).status, 200);
@@ -35,6 +37,7 @@ async function stop() { if (child) { const c = child; await new Promise(r => { c
   assert.equal(result.status, 200); const id = result.body.id;
   assert.equal((await req('/api/posts/' + id, 'GET', undefined, false)).status, 404);
   let p = (await req('/api/admin/posts/' + id)).body;
+  assert.ok(p.updated_at);
   assert.equal(p.planned_publication_at, '2020-01-02T16:45:00.000Z');
   await req('/api/admin/posts', 'POST', { id, title: p.title, content: p.content, status: 'published', tags: p.tags });
   p = (await req('/api/posts/' + id)).body;

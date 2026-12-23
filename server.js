@@ -76,8 +76,8 @@ app.post('/api/login', (req, res) => {
   req.session.regenerate(err => { if (err) return res.status(500).json({ error: 'Não foi possível iniciar a sessão.' }); req.session.admin = true; res.json({ ok: true }); });
 });
 app.post('/api/logout', admin, (req, res) => req.session.destroy(() => res.json({ ok: true })));
-app.get('/api/posts', (req, res) => res.json(db.prepare("SELECT * FROM posts WHERE status = 'published' ORDER BY published_at DESC").all().map(withTags)));
-app.get('/api/posts/:id', (req, res) => { const p = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(req.params.id); p ? res.json(withTags(p)) : res.status(404).json({ error: 'Post não encontrado.' }); });
+app.get('/api/posts', (req, res) => res.json(db.prepare("SELECT id,title,content,translations,published_at FROM posts WHERE status = 'published' ORDER BY published_at DESC").all().map(withTags)));
+app.get('/api/posts/:id', (req, res) => { const p = db.prepare("SELECT id,title,content,translations,published_at FROM posts WHERE id = ? AND status = 'published'").get(req.params.id); p ? res.json(withTags(p)) : res.status(404).json({ error: 'Post não encontrado.' }); });
 app.get('/api/admin/posts', admin, (req, res) => res.json(db.prepare('SELECT * FROM posts ORDER BY updated_at DESC').all().map(withTags)));
 app.get('/api/admin/posts/:id', admin, (req, res) => { const p = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id); p ? res.json(withTags(p)) : res.status(404).json({ error: 'Post não encontrado.' }); });
 app.post('/api/admin/posts', admin, (req, res) => {

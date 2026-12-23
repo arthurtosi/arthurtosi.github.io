@@ -6,10 +6,14 @@ service cloud.firestore {
     }
     match /posts/{postId} {
       allow read: if owner() || resource.data.status == 'published';
-      allow create, delete: if owner();
+      allow delete: if owner();
+      allow create: if owner() && !('updated_at' in request.resource.data);
       // A stale editor must not erase versions written by the newer editor.
-      allow update: if owner() &&
+      allow update: if owner() && !('updated_at' in request.resource.data) &&
         (!('translations' in resource.data) || ('translations' in request.resource.data));
+    }
+    match /postEdits/{postId} {
+      allow read, write: if owner();
     }
     match /{document=**} {
       allow read, write: if false;

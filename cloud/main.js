@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, signOut, connectAuthEmulator } from 'firebase/auth';
-import { getFirestore, collection, doc, getDoc, getDocs, query, where, setDoc, deleteDoc, serverTimestamp, Timestamp, connectFirestoreEmulator } from 'firebase/firestore';
+import { getFirestore, collection, doc, getDoc, getDocs, query, where, writeBatch, deleteField, serverTimestamp, Timestamp, connectFirestoreEmulator } from 'firebase/firestore';
 import DOMPurify from 'dompurify';
 import { DateTime } from 'luxon';
 import config from './firebase-config.json';
@@ -18,6 +18,7 @@ if (emulatorMode) {
   connectFirestoreEmulator(db, '127.0.0.1', 8089);
 }
 const posts = collection(db, 'posts');
+const editTimes = collection(db, 'postEdits');
 const allowedTags = ['p', 'br', 'strong', 'b', 'em', 'i', 'h2', 'h3', 'a', 'ul', 'ol', 'li', 'blockquote'];
 const clean = html => DOMPurify.sanitize(html, { ALLOWED_TAGS: allowedTags, ALLOWED_ATTR: ['href'], ALLOW_DATA_ATTR: false });
 const owner = () => auth.currentUser?.uid === (emulatorMode ? 'demo-owner' : config.ownerUid);
@@ -81,8 +82,11 @@ async function savePost(input) {
   let selected = previous?.status === 'published' ? previous.published_at : previous?.planned_publication_at;
   if (input.publicationDate !== undefined) selected = parseDate(input.publicationDate);
   const tags = validateTags(input.tags ?? previous?.tags ?? []);
-  const data = { title: primary.title, content: primary.content, translations, tags, status, created_at: previous?.created_at || serverTimestamp(), updated_at: serverTimestamp(), published_at: status === 'published' ? (selected || serverTimestamp()) : null, planned_publication_at: status === 'draft' ? (selected || null) : null };
-  await setDoc(doc(posts, id), data, { mergeFields: Object.keys(data) });
+  const data = { title: primary.title, content: primary.content, translations, tags, status, created_at: previous?.created_at || serverTimestamp(), updated_at: deleteField(), published_at: status === 'published' ? (selected || serverTimestamp()) : null, planned_publication_at: status === 'draft' ? (selected || null) : null };
+  const batch = writeBatch(db);
+  batch.set(doc(posts, id), data, { mergeFields: Object.keys(data) });
+  batch.set(doc(editTimes, id), { updated_at: serverTimestamp() });
+  await batch.commit();
   return { id };
 }
 window.blogCloud = {
@@ -102,13 +106,23 @@ window.blogCloud = {
     }
     if (url.startsWith('/api/posts/')) return display(await getPost(decodeURIComponent(url.slice('/api/posts/'.length)), false));
     if (url === '/api/admin/posts' && method === 'GET') {
-      requireOwner(); const snaps = await getDocs(posts);
-      return snaps.docs.map(display).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+      requireOwner();
+      const [snaps, edits] = await Promise.all([getDocs(posts), getDocs(editTimes)]);
+      const times = new Map(edits.docs.map(snap => [snap.id, iso(snap.data().updated_at)]));
+      return snaps.docs.map(display).map(post => ({
+        ...post, updated_at: times.get(post.id) || post.updated_at || post.created_at
+      })).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
     }
     if (url === '/api/admin/posts' && method === 'POST') return savePost(JSON.parse(options.body));
     if (url.startsWith('/api/admin/posts/')) {
       requireOwner(); const id = decodeURIComponent(url.slice('/api/admin/posts/'.length));
-      if (method === 'DELETE') { await deleteDoc(doc(posts, id)); return { ok: true }; }
+      if (method === 'DELETE') {
+        const batch = writeBatch(db);
+        batch.delete(doc(posts, id));
+        batch.delete(doc(editTimes, id));
+        await batch.commit();
+        return { ok: true };
+      }
       return display(await getPost(id, true));
     }
     throw new Error('Operação não encontrada.');
