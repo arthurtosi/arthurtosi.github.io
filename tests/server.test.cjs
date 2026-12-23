@@ -28,7 +28,7 @@ async function stop() { if (child) { const c = child; await new Promise(r => { c
   for (let i = 0; i < 80; i++) { try { await req('/api/session'); ready = true; break; } catch { await new Promise(r => setTimeout(r, 50)); } }
   assert.ok(ready, 'servidor de teste iniciou');
   const prior = (await req('/api/posts/old-post')).body;
-  assert.equal(prior.title, 'Existente'); assert.equal(prior.published_at, '2026-12-08T12:00:00.000Z');
+  assert.equal(prior.title, 'Existente'); assert.equal(prior.published_at, '2026-12-08T12:00:00.000Z'); assert.equal(prior.translations.en.title, 'Existente');
   assert.equal((await req('/api/admin/posts')).status, 401);
   assert.equal((await req('/api/setup', 'POST', { password: 'senha-de-teste-123' })).status, 200);
   let result = await req('/api/admin/posts', 'POST', { title: 'Rascunho', content: '<p>Texto</p>', status: 'draft', tags: ['Pessoal'], publicationDate: '2020-01-02T13:45' });
@@ -43,7 +43,18 @@ async function stop() { if (child) { const c = child; await new Promise(r => { c
   p = (await req('/api/posts/' + id)).body; assert.equal(p.published_at, '2022-06-05T12:30:00.000Z');
   assert.equal((await req('/api/admin/posts', 'POST', { id, title: p.title, content: p.content, status: 'published', publicationDate: '2022-02-30T09:30' })).status, 400);
   assert.equal((await req('/api/posts/' + id)).body.published_at, '2022-06-05T12:30:00.000Z');
+  result = await req('/api/admin/posts', 'POST', { id, status: 'published', translations: { pt: { title: 'Título em português', content: '<p>Texto em português</p>' }, en: { title: 'English title', content: '<p>English text</p>' } }, tags: ['Pessoal'] });
+  assert.equal(result.status, 200);
+  p = (await req('/api/posts/' + id)).body;
+  assert.equal(p.translations.pt.title, 'Título em português'); assert.equal(p.translations.en.title, 'English title');
+  result = await req('/api/admin/posts', 'POST', { id, status: 'published', title: 'Old client edit', content: '<p>Updated English</p>' });
+  assert.equal(result.status, 200); p = (await req('/api/posts/' + id)).body;
+  assert.equal(p.translations.pt.content, '<p>Texto em português</p>'); assert.equal(p.translations.en.title, 'Old client edit');
+  result = await req('/api/admin/posts', 'POST', { id, status: 'published', translations: { pt: { title: 'Sem conteúdo', content: '' }, en: p.translations.en } });
+  assert.equal(result.status, 400); p = (await req('/api/posts/' + id)).body; assert.equal(p.translations.pt.title, 'Título em português');
+  result = await req('/api/admin/posts', 'POST', { id, status: 'published', translations: { pt: { title: 'Somente português', content: '<p>Olá</p>' }, en: { title: '', content: '' } } });
+  assert.equal(result.status, 200); p = (await req('/api/posts/' + id)).body; assert.equal(p.translations.pt.title, 'Somente português'); assert.equal(p.translations.en, undefined);
   await stop(); const check = new DatabaseSync(path.join(dir, 'blog.sqlite'), { readOnly: true });
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3); assert.equal(check.prepare('PRAGMA integrity_check').get().integrity_check, 'ok'); check.close();
-  console.log('OK: migração, rascunho privado e preservação das datas e tags.');
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 4); assert.equal(check.prepare('PRAGMA integrity_check').get().integrity_check, 'ok'); check.close();
+  console.log('OK: migração, rascunho privado, versões por idioma, dados antigos, datas e tags.');
 })().catch(err => { console.error(err); process.exitCode = 1; }).finally(async () => { await stop(); fs.rmSync(dir, { recursive: true, force: true }); });

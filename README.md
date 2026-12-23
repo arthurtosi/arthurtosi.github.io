@@ -6,6 +6,8 @@ A versão online é hospedada pelo GitHub Pages e guarda os textos no Cloud Fire
 
 O editor permite criar rascunhos, publicar, editar e excluir textos, com tags livres separadas por vírgula. As tags de rascunhos não aparecem nos filtros públicos. As datas são apresentadas no horário de São Paulo. É possível definir data e hora de publicação: o post fica visível ao publicar, inclusive se a data escolhida for futura.
 
+O leitor pode escolher português ou inglês no topo da página. Cada texto pode ter uma ou ambas as versões, escritas manualmente no mesmo editor; data e tags são compartilhadas. Quando a versão escolhida não existe, o blog mostra a disponível e avisa em que idioma ela está. Textos anteriores são interpretados como inglês, sem alterar os dados existentes.
+
 ## Desenvolvimento
 
 Requer Node.js 22.13 ou mais recente.
@@ -16,7 +18,9 @@ npm run build
 npm run preview
 ```
 
-O build para o GitHub Pages fica em `dist/`. O código-fonte fica no repositório público `blog-pessoal`, e o GitHub Actions publica os arquivos gerados no GitHub Pages. Alterações nos textos feitos pelo editor online aparecem diretamente pelo Firebase; alterações no código precisam de um novo build e publicação. Antes de publicar mudanças, confira o resultado local e as regras do Firebase.
+O build para o GitHub Pages fica em `dist/`, preparado para a raiz do domínio. O repositório `arthurtosi.github.io` publica o blog em `https://arthurtosi.github.io/`. Alterações nos textos feitos pelo editor online aparecem diretamente pelo Firebase; alterações no código precisam de um novo build e publicação. Antes de publicar mudanças, confira o resultado local e as regras do Firebase.
+
+As regras do Firestore impedem que uma versão antiga do editor remova as traduções já salvas. Ao alterar essas regras, publique-as antes do código que depender delas.
 
 ## Banco local anterior
 

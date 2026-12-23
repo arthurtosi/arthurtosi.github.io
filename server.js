@@ -2,6 +2,7 @@ const express = require('express');
 const session = require('express-session');
 const sanitizeHtml = require('sanitize-html');
 const { DateTime } = require('luxon');
+const { getTranslations } = require('./public/translations');
 const { DatabaseSync } = require('node:sqlite');
 const { randomBytes, scryptSync, timingSafeEqual, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
@@ -20,7 +21,8 @@ const migrations = [
   `CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL, normalized_name TEXT NOT NULL UNIQUE);
    CREATE TABLE post_tags (post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (post_id, tag_id));
    CREATE INDEX post_tags_tag_id ON post_tags(tag_id);`,
-  `ALTER TABLE posts ADD COLUMN planned_publication_at TEXT;`
+  `ALTER TABLE posts ADD COLUMN planned_publication_at TEXT;`,
+  `ALTER TABLE posts ADD COLUMN translations TEXT;`
 ];
 let version = db.prepare('PRAGMA user_version').get().user_version;
 if (version > migrations.length) throw new Error('O banco foi criado por uma versão mais recente do blog.');
@@ -30,7 +32,11 @@ for (; version < migrations.length; version++) {
   catch (error) { db.exec('ROLLBACK'); throw error; }
 }
 const tagNames = db.prepare('SELECT tags.name FROM tags JOIN post_tags ON tags.id = post_tags.tag_id WHERE post_tags.post_id = ? ORDER BY tags.name COLLATE NOCASE');
-const withTags = post => ({ ...post, tags: tagNames.all(post.id).map(tag => tag.name) });
+const withTags = post => {
+  let translations = null;
+  if (post.translations) translations = JSON.parse(post.translations);
+  return { ...post, translations: getTranslations({ ...post, translations }), tags: tagNames.all(post.id).map(tag => tag.name) };
+};
 const getSetting = db.prepare('SELECT value FROM settings WHERE key = ?');
 const clean = html => sanitizeHtml(html, { allowedTags: ['p', 'br', 'strong', 'b', 'em', 'i', 'h2', 'h3', 'a', 'ul', 'ol', 'li', 'blockquote'], allowedAttributes: { a: ['href'] }, allowedSchemes: ['http', 'https', 'mailto'], transformTags: { a: sanitizeHtml.simpleTransform('a', { rel: 'noopener noreferrer' }, true) } });
 app.disable('x-powered-by');
@@ -70,19 +76,36 @@ app.post('/api/login', (req, res) => {
   req.session.regenerate(err => { if (err) return res.status(500).json({ error: 'Não foi possível iniciar a sessão.' }); req.session.admin = true; res.json({ ok: true }); });
 });
 app.post('/api/logout', admin, (req, res) => req.session.destroy(() => res.json({ ok: true })));
-app.get('/api/posts', (req, res) => res.json(db.prepare("SELECT id, title, published_at, updated_at FROM posts WHERE status = 'published' ORDER BY published_at DESC").all().map(withTags)));
+app.get('/api/posts', (req, res) => res.json(db.prepare("SELECT * FROM posts WHERE status = 'published' ORDER BY published_at DESC").all().map(withTags)));
 app.get('/api/posts/:id', (req, res) => { const p = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(req.params.id); p ? res.json(withTags(p)) : res.status(404).json({ error: 'Post não encontrado.' }); });
 app.get('/api/admin/posts', admin, (req, res) => res.json(db.prepare('SELECT * FROM posts ORDER BY updated_at DESC').all().map(withTags)));
 app.get('/api/admin/posts/:id', admin, (req, res) => { const p = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id); p ? res.json(withTags(p)) : res.status(404).json({ error: 'Post não encontrado.' }); });
 app.post('/api/admin/posts', admin, (req, res) => {
-  const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
-  const content = typeof req.body.content === 'string' ? clean(req.body.content) : '';
   const status = req.body.status === 'published' ? 'published' : 'draft';
-  if (!title || title.length > 200) return res.status(400).json({ error: 'Informe um título de até 200 caracteres.' });
-  if (!sanitizeHtml(content, { allowedTags: [], allowedAttributes: {} }).trim()) return res.status(400).json({ error: 'Escreva o conteúdo do post.' });
   const id = typeof req.body.id === 'string' ? req.body.id : randomUUID();
   const old = db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
   if (req.body.id && !old) return res.status(404).json({ error: 'Post não encontrado.' });
+  let inputTranslations = req.body.translations;
+  if (inputTranslations === undefined) {
+    inputTranslations = old ? withTags(old).translations : {};
+    const primary = inputTranslations.en ? 'en' : (inputTranslations.pt ? 'pt' : 'en');
+    inputTranslations[primary] = { title: req.body.title, content: req.body.content };
+  }
+  if (!inputTranslations || typeof inputTranslations !== 'object' || Array.isArray(inputTranslations)) return res.status(400).json({ error: 'Informe uma versão válida do texto.' });
+  const translations = {};
+  for (const lang of ['pt', 'en']) {
+    const version = inputTranslations[lang];
+    if (version == null) continue;
+    if (typeof version.title !== 'string' || typeof version.content !== 'string') return res.status(400).json({ error: 'Informe título e texto para cada versão.' });
+    const title = version.title.trim(), content = clean(version.content);
+    const text = sanitizeHtml(content, { allowedTags: [], allowedAttributes: {} }).trim();
+    if (!title && !text) continue;
+    if (!title || title.length > 200 || !text) return res.status(400).json({ error: 'Preencha título e texto em cada idioma utilizado.' });
+    translations[lang] = { title, content };
+  }
+  const primary = translations.en || translations.pt;
+  if (!primary) return res.status(400).json({ error: 'Escreva título e texto em pelo menos um idioma.' });
+  const { title, content } = primary;
   // Missing tags means an older client is saving: preserve existing associations.
   const inputTags = req.body.tags === undefined ? (old ? withTags(old).tags : []) : req.body.tags;
   if (!Array.isArray(inputTags) || inputTags.length > 20 || inputTags.some(tag => typeof tag !== 'string')) return res.status(400).json({ error: 'Use até 20 tags de texto por post.' });
@@ -109,8 +132,8 @@ app.post('/api/admin/posts', admin, (req, res) => {
   const plannedAt = status === 'draft' ? (selectedDate || null) : null;
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare(`INSERT INTO posts (id, title, content, status, created_at, updated_at, published_at, planned_publication_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET title=excluded.title, content=excluded.content, status=excluded.status, updated_at=excluded.updated_at, published_at=excluded.published_at, planned_publication_at=excluded.planned_publication_at`).run(id, title, content, status, old?.created_at || time, time, publishedAt, plannedAt);
+    db.prepare(`INSERT INTO posts (id, title, content, status, created_at, updated_at, published_at, planned_publication_at, translations) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET title=excluded.title, content=excluded.content, status=excluded.status, updated_at=excluded.updated_at, published_at=excluded.published_at, planned_publication_at=excluded.planned_publication_at, translations=excluded.translations`).run(id, title, content, status, old?.created_at || time, time, publishedAt, plannedAt, JSON.stringify(translations));
     db.prepare('DELETE FROM post_tags WHERE post_id = ?').run(id);
     const insertTag = db.prepare('INSERT INTO tags (name, normalized_name) VALUES (?, ?) ON CONFLICT(normalized_name) DO NOTHING');
     const getTag = db.prepare('SELECT id FROM tags WHERE normalized_name = ?');

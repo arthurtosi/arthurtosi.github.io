@@ -1,3 +1,3 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
-export default defineConfig({ root: 'cloud', base: '/blog-pessoal/', build: { outDir: resolve('dist'), emptyOutDir: true } });
+export default defineConfig({ root: 'cloud', base: '/', build: { outDir: resolve('dist'), emptyOutDir: true } });

@@ -7,7 +7,7 @@
     "start": "node server.js",
     "build": "vite build --config vite.config.mjs",
     "preview": "vite preview --config vite.config.mjs --host 127.0.0.1",
-    "test": "node tests/server.test.cjs"
+    "test": "node tests/translations.test.cjs && node tests/server.test.cjs"
   },
   "engines": {
     "node": ">=22.13"

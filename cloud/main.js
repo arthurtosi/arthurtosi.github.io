@@ -1,42 +1,51 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { getFirestore, collection, doc, getDoc, getDocs, query, where, setDoc, deleteDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { getAuth, signInWithEmailAndPassword, signOut, connectAuthEmulator } from 'firebase/auth';
+import { getFirestore, collection, doc, getDoc, getDocs, query, where, setDoc, deleteDoc, serverTimestamp, Timestamp, connectFirestoreEmulator } from 'firebase/firestore';
 import DOMPurify from 'dompurify';
 import { DateTime } from 'luxon';
 import config from './firebase-config.json';
 import '../public/style.css';
+import '../public/translations.js';
 
-const firebase = initializeApp(config.firebase);
+// An explicit local-only mode keeps integration tests away from real posts.
+const emulatorMode = import.meta.env.VITE_USE_EMULATORS === '1';
+if (emulatorMode && !['localhost', '127.0.0.1'].includes(location.hostname)) throw new Error('Emulator mode is restricted to localhost.');
+const firebase = initializeApp(emulatorMode ? { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-blog-idiomas', appId: 'demo-app' } : config.firebase);
 const auth = getAuth(firebase);
 const db = getFirestore(firebase);
+if (emulatorMode) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9098', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8089);
+}
 const posts = collection(db, 'posts');
 const allowedTags = ['p', 'br', 'strong', 'b', 'em', 'i', 'h2', 'h3', 'a', 'ul', 'ol', 'li', 'blockquote'];
 const clean = html => DOMPurify.sanitize(html, { ALLOWED_TAGS: allowedTags, ALLOWED_ATTR: ['href'], ALLOW_DATA_ATTR: false });
-const owner = () => auth.currentUser?.uid === config.ownerUid;
+const owner = () => auth.currentUser?.uid === (emulatorMode ? 'demo-owner' : config.ownerUid);
 const iso = value => value?.toDate ? value.toDate().toISOString() : value || null;
 const display = snap => {
   const p = snap.data();
-  return { id: snap.id, ...p, content: clean(p.content || ''), tags: p.tags || [], created_at: iso(p.created_at), updated_at: iso(p.updated_at), published_at: iso(p.published_at), planned_publication_at: iso(p.planned_publication_at) };
+  const translations = Object.fromEntries(Object.entries(window.BlogTranslations.getTranslations(p)).map(([lang, version]) => [lang, { title: version.title, content: clean(version.content) }]));
+  return { id: snap.id, ...p, content: clean(p.content || ''), translations, tags: p.tags || [], created_at: iso(p.created_at), updated_at: iso(p.updated_at), published_at: iso(p.published_at), planned_publication_at: iso(p.planned_publication_at) };
 };
 async function getPost(id, isAdmin) {
   const result = await getDoc(doc(posts, id));
-  if (!result.exists() || (!isAdmin && result.data().status !== 'published')) throw new Error('Post não encontrado.');
+  if (!result.exists() || (!isAdmin && result.data().status !== 'published')) throw new Error(window.blogText?.('postNotFound') || 'Post não encontrado.');
   return result;
 }
-function requireOwner() { if (!owner()) throw new Error('Entre para continuar.'); }
+function requireOwner() { if (!owner()) throw new Error(window.blogText?.('signInRequired') || 'Entre para continuar.'); }
 function parseDate(value) {
   if (value === '') return null;
   const dt = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? DateTime.fromISO(value, { zone: 'America/Sao_Paulo' }) : null;
-  if (!dt?.isValid || dt.toFormat("yyyy-MM-dd'T'HH:mm") !== value) throw new Error('Informe uma data e hora válidas.');
+  if (!dt?.isValid || dt.toFormat("yyyy-MM-dd'T'HH:mm") !== value) throw new Error(window.blogText?.('invalidDate') || 'Informe uma data e hora válidas.');
   return Timestamp.fromDate(dt.toJSDate());
 }
 function validateTags(input) {
-  if (!Array.isArray(input) || input.length > 20 || input.some(tag => typeof tag !== 'string')) throw new Error('Use até 20 tags de texto por post.');
+  if (!Array.isArray(input) || input.length > 20 || input.some(tag => typeof tag !== 'string')) throw new Error(window.blogText?.('invalidTags') || 'Use até 20 tags de texto por post.');
   const tags = new Map();
   for (const tag of input) {
     const name = tag.normalize('NFC').trim().replace(/\s+/g, ' ');
     if (!name) continue;
-    if (name.length > 40 || /[,\u0000-\u001f\u007f]/.test(name)) throw new Error('Cada tag deve ter até 40 caracteres e não pode conter vírgulas.');
+    if (name.length > 40 || /[,\u0000-\u001f\u007f]/.test(name)) throw new Error(window.blogText?.('invalidTag') || 'Cada tag deve ter até 40 caracteres e não pode conter vírgulas.');
     const key = name.toLocaleLowerCase('pt-BR');
     if (!tags.has(key)) tags.set(key, name);
   }
@@ -44,19 +53,36 @@ function validateTags(input) {
 }
 async function savePost(input) {
   requireOwner();
-  const title = typeof input.title === 'string' ? input.title.trim() : '';
-  const content = typeof input.content === 'string' ? clean(input.content) : '';
-  if (!title || title.length > 200) throw new Error('Informe um título de até 200 caracteres.');
-  const template = document.createElement('template'); template.innerHTML = content;
-  if (!template.content.textContent.trim()) throw new Error('Escreva o conteúdo do post.');
-  if (content.length > 500000) throw new Error('O texto excede o tamanho permitido.');
   const id = input.id || crypto.randomUUID();
   const previous = input.id ? (await getPost(id, true)).data() : null;
+  let requested = input.translations;
+  if (requested === undefined) {
+    requested = window.BlogTranslations.getTranslations(previous);
+    const primary = requested.en ? 'en' : (requested.pt ? 'pt' : 'en');
+    requested[primary] = { title: input.title, content: input.content };
+  }
+  if (!requested || typeof requested !== 'object' || Array.isArray(requested)) throw new Error(window.blogText?.('invalidVersion') || 'Informe uma versão válida do texto.');
+  const translations = {};
+  for (const lang of ['pt', 'en']) {
+    const version = requested[lang];
+    if (version == null) continue;
+    if (typeof version.title !== 'string' || typeof version.content !== 'string') throw new Error(window.blogText?.('incompleteVersion') || 'Preencha título e texto em cada idioma utilizado.');
+    const title = version.title.trim(), content = clean(version.content);
+    const template = document.createElement('template'); template.innerHTML = content;
+    const text = template.content.textContent.trim();
+    if (!title && !text) continue;
+    if (!title || title.length > 200 || !text) throw new Error(window.blogText?.('incompleteVersion') || 'Preencha título e texto em cada idioma utilizado.');
+    if (content.length > 500000) throw new Error(window.blogText?.('tooLong') || 'O texto excede o tamanho permitido.');
+    translations[lang] = { title, content };
+  }
+  const primary = translations.en || translations.pt;
+  if (!primary) throw new Error(window.blogText?.('oneVersionRequired') || 'Escreva título e texto em pelo menos um idioma.');
   const status = input.status === 'published' ? 'published' : 'draft';
   let selected = previous?.status === 'published' ? previous.published_at : previous?.planned_publication_at;
   if (input.publicationDate !== undefined) selected = parseDate(input.publicationDate);
   const tags = validateTags(input.tags ?? previous?.tags ?? []);
-  await setDoc(doc(posts, id), { title, content, tags, status, created_at: previous?.created_at || serverTimestamp(), updated_at: serverTimestamp(), published_at: status === 'published' ? (selected || serverTimestamp()) : null, planned_publication_at: status === 'draft' ? (selected || null) : null });
+  const data = { title: primary.title, content: primary.content, translations, tags, status, created_at: previous?.created_at || serverTimestamp(), updated_at: serverTimestamp(), published_at: status === 'published' ? (selected || serverTimestamp()) : null, planned_publication_at: status === 'draft' ? (selected || null) : null };
+  await setDoc(doc(posts, id), data, { mergeFields: Object.keys(data) });
   return { id };
 }
 window.blogCloud = {

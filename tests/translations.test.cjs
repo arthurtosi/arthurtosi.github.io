@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const { getTranslations, resolve } = require('../public/translations');
+const legacy = { title: 'Hello', content: '<p>Text</p>' };
+assert.equal(resolve(legacy, 'en').title, 'Hello');
+assert.equal(resolve(legacy, 'pt').language, 'en');
+assert.equal(resolve(legacy, 'pt').fallback, true);
+const post = { translations: { pt: { title: 'Olá', content: '<p>Texto</p>' }, en: { title: 'Hello', content: '<p>Text</p>' } } };
+assert.equal(resolve(post, 'pt').title, 'Olá'); assert.equal(resolve(post, 'en').title, 'Hello');
+assert.equal(resolve(post, 'en').fallback, false);
+const portugueseOnly = { translations: { pt: { title: 'Olá', content: '<p>Texto</p>' } } };
+assert.equal(resolve(portugueseOnly, 'en').language, 'pt'); assert.equal(resolve(portugueseOnly, 'en').fallback, true);
+assert.deepEqual(getTranslations({ translations: {} }), {});
+console.log('OK: artigos anteriores, duas versões e retorno à versão disponível.');
