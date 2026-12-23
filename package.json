@@ -2,7 +2,7 @@
   "name": "blog-pessoal",
   "version": "1.0.0",
   "private": true,
-  "description": "Blog pessoal local com editor de posts",
+  "description": "só meu blog",
   "scripts": {
     "start": "node server.js",
     "build": "vite build --config vite.config.mjs",
