@@ -3,7 +3,27 @@
   "version": "1.0.0",
   "private": true,
   "description": "Blog pessoal local com editor de posts",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=22.13" },
-  "dependencies": { "express": "^5.2.1", "express-session": "^1.18.2", "sanitize-html": "^2.17.1" }
+  "scripts": {
+    "start": "node server.js",
+    "build": "vite build --config vite.config.mjs",
+    "preview": "vite preview --config vite.config.mjs --host 127.0.0.1",
+    "test": "node tests/server.test.cjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.2",
+    "express": "^5.2.1",
+    "express-session": "^1.18.2",
+    "firebase": "^12.19.0",
+    "luxon": "^3.7.2",
+    "sanitize-html": "^2.17.1"
+  },
+  "devDependencies": {
+    "vite": "^7.3.8"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.13.6"
+  }
 }

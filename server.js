@@ -1,6 +1,7 @@
 const express = require('express');
 const session = require('express-session');
 const sanitizeHtml = require('sanitize-html');
+const { DateTime } = require('luxon');
 const { DatabaseSync } = require('node:sqlite');
 const { randomBytes, scryptSync, timingSafeEqual, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
@@ -18,7 +19,8 @@ const migrations = [
    CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, published_at TEXT);`,
   `CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL, normalized_name TEXT NOT NULL UNIQUE);
    CREATE TABLE post_tags (post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (post_id, tag_id));
-   CREATE INDEX post_tags_tag_id ON post_tags(tag_id);`
+   CREATE INDEX post_tags_tag_id ON post_tags(tag_id);`,
+  `ALTER TABLE posts ADD COLUMN planned_publication_at TEXT;`
 ];
 let version = db.prepare('PRAGMA user_version').get().user_version;
 if (version > migrations.length) throw new Error('O banco foi criado por uma versão mais recente do blog.');
@@ -93,11 +95,22 @@ app.post('/api/admin/posts', admin, (req, res) => {
     if (!tags.has(key)) tags.set(key, name);
   }
   const time = now();
-  const publishedAt = status === 'published' ? (old?.published_at || time) : null;
+  let selectedDate = old?.status === 'published' ? old.published_at : old?.planned_publication_at;
+  if (req.body.publicationDate !== undefined) {
+    if (req.body.publicationDate === '') selectedDate = null;
+    else {
+      const raw = req.body.publicationDate;
+      const parsed = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw) ? DateTime.fromISO(raw, { zone: 'America/Sao_Paulo' }) : null;
+      if (!parsed?.isValid || parsed.toFormat("yyyy-MM-dd'T'HH:mm") !== raw) return res.status(400).json({ error: 'Informe uma data e hora válidas.' });
+      selectedDate = parsed.toUTC().toISO();
+    }
+  }
+  const publishedAt = status === 'published' ? (selectedDate || time) : null;
+  const plannedAt = status === 'draft' ? (selectedDate || null) : null;
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare(`INSERT INTO posts (id, title, content, status, created_at, updated_at, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET title=excluded.title, content=excluded.content, status=excluded.status, updated_at=excluded.updated_at, published_at=excluded.published_at`).run(id, title, content, status, old?.created_at || time, time, publishedAt);
+    db.prepare(`INSERT INTO posts (id, title, content, status, created_at, updated_at, published_at, planned_publication_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET title=excluded.title, content=excluded.content, status=excluded.status, updated_at=excluded.updated_at, published_at=excluded.published_at, planned_publication_at=excluded.planned_publication_at`).run(id, title, content, status, old?.created_at || time, time, publishedAt, plannedAt);
     db.prepare('DELETE FROM post_tags WHERE post_id = ?').run(id);
     const insertTag = db.prepare('INSERT INTO tags (name, normalized_name) VALUES (?, ?) ON CONFLICT(normalized_name) DO NOTHING');
     const getTag = db.prepare('SELECT id FROM tags WHERE normalized_name = ?');

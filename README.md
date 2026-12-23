@@ -1,25 +1,25 @@
 # Blog pessoal
 
-Uma primeira versão local do blog: leitura de posts, editor básico, rascunhos, publicação, edição e exclusão. O nome e o visual são provisórios.
+Blog pessoal com leitura pública e área de escrita privada. O nome e o visual são provisórios.
 
-No editor, o campo **Tags** é opcional: escreva os assuntos separados por vírgulas. Um texto pode ter várias tags, que podem ser escolhidas livremente. Na página inicial, os filtros aparecem conforme as tags utilizadas por textos publicados; as tags de rascunhos não aparecem para leitores. A data e a hora de publicação e de última edição são exibidas no horário de São Paulo.
+A versão online é hospedada pelo GitHub Pages e guarda os textos no Cloud Firestore de um projeto pessoal do Firebase. O acesso à escrita usa e-mail e senha do usuário criado no Firebase Authentication; as regras permitem que qualquer pessoa leia os posts publicados e somente o proprietário leia rascunhos ou altere textos. A configuração web do Firebase identifica o projeto e é pública; a proteção dos dados depende das regras e da autenticação.
 
-## Executar no Mac
+O editor permite criar rascunhos, publicar, editar e excluir textos, com tags livres separadas por vírgula. As tags de rascunhos não aparecem nos filtros públicos. As datas são apresentadas no horário de São Paulo. É possível definir data e hora de publicação: o post fica visível ao publicar, inclusive se a data escolhida for futura.
 
-É necessário Node.js 22.13 ou mais recente. No Terminal:
+## Desenvolvimento
+
+Requer Node.js 22.13 ou mais recente.
 
 ```sh
-cd "/Users/Arthur/Developer/Pessoal/blog-pessoal"
-npm install
-npm start
+npm ci
+npm run build
+npm run preview
 ```
 
-Abra http://127.0.0.1:4173. Em **Área de escrita**, crie uma senha de pelo menos 10 caracteres no primeiro acesso. Guarde-a; não há recuperação automática de senha nesta versão. Para encerrar o servidor, pressione `Control + C` no Terminal.
+O build para o GitHub Pages fica em `dist/`. O código-fonte fica no repositório público `blog-pessoal`, e o GitHub Actions publica os arquivos gerados no GitHub Pages. Alterações nos textos feitos pelo editor online aparecem diretamente pelo Firebase; alterações no código precisam de um novo build e publicação. Antes de publicar mudanças, confira o resultado local e as regras do Firebase.
 
-Os textos e a senha protegida por hash ficam no banco `data/blog.sqlite` neste computador. Faça cópias de segurança da pasta `data` com o servidor parado. Essa pasta não deve ser enviada ao GitHub, pois contém textos privados e dados de acesso.
+## Banco local anterior
 
-O banco local registra a versão da estrutura e aplica atualizações incrementais ao iniciar, preservando os posts existentes. Antes de uma atualização do banco, faça uma cópia de segurança; a cópia criada antes da inclusão das tags fica em `data/backups/`. Cópias também contêm textos privados e dados de acesso.
+A versão inicial continua executável com `npm start`, usando `data/blog.sqlite`. Esse banco é independente do Firestore online: alterações locais não sincronizam automaticamente com o site. `data/` e `.gcloud/` são privados e ignorados pelo Git. Faça cópias de segurança do banco local com o servidor parado; as cópias também contêm dados privados.
 
-## Limites desta etapa
-
-O servidor escuta apenas no próprio computador. Esta versão não está publicada nem preparada para exposição à internet: antes de publicar, será necessário escolher hospedagem e armazenamento persistente, configurar acesso seguro e revisar sessões, credenciais e proteção do serviço. GitHub Pages, por exemplo, pode servir a interface, mas o editor precisa de um serviço de dados e autenticação separado.
+Para migração inicial, `node scripts/import-local.cjs --dry-run` conta os textos sem modificá-los. A importação real exige acesso administrativo ao projeto pessoal e regras verificadas; ela usa uma única operação com proteção contra sobrescrever documentos existentes.
